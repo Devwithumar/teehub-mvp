@@ -1,7 +1,15 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/text_styles.dart';
+import '../../../data/models/car_listing.dart';
+import '../../../data/models/saved_search.dart';
+import '../../../data/services/analytics_service.dart';
+import '../../../data/services/engagement_service.dart';
+import '../../../data/services/listing_service.dart';
+import '../../widgets/listings/listing_card.dart';
 import 'car_detail_screen.dart';
 
 typedef BrowseFiltersChanged = void Function(String query, String? bodyType);
@@ -33,21 +41,24 @@ enum ListingSortOption {
 }
 
 class _BrowseScreenState extends State<BrowseScreen> {
+  final ListingService _listingService = ListingService();
+  final EngagementService _engagementService = EngagementService();
+  final AnalyticsService _analyticsService = AnalyticsService();
+
   late final TextEditingController _searchController;
   late String _searchQuery;
   String? _selectedBodyType;
   ListingSortOption _sortOption = ListingSortOption.recommended;
-
-  List<String> get _bodyTypes => kDemoListings
-      .map((listing) => listing.bodyType)
-      .toSet()
-      .toList()
-    ..sort();
+  RangeValues _priceRange = const RangeValues(0, 200000000);
 
   bool get _hasActiveFilters =>
       _searchQuery.isNotEmpty ||
       _selectedBodyType != null ||
-      _sortOption != ListingSortOption.recommended;
+      _sortOption != ListingSortOption.recommended ||
+      _priceRange.start > 0 ||
+      _priceRange.end < 200000000;
+
+  User? get _currentUser => FirebaseAuth.instance.currentUser;
 
   @override
   void initState() {
@@ -88,38 +99,56 @@ class _BrowseScreenState extends State<BrowseScreen> {
       _searchController.clear();
       _selectedBodyType = null;
       _sortOption = ListingSortOption.recommended;
+      _priceRange = const RangeValues(0, 200000000);
     });
     _notifyFiltersChanged();
   }
 
-  List<DummyListing> _filteredListings() {
-    final filtered = kDemoListings.where((listing) {
+  List<CarListing> _filteredListings(List<CarListing> source) {
+    final filtered = source.where((listing) {
+      final search = _searchQuery.toLowerCase();
       final matchesQuery = _searchQuery.isEmpty ||
-          listing.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          listing.location.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          listing.year.toString().contains(_searchQuery);
+          listing.name.toLowerCase().contains(search) ||
+          listing.location.toLowerCase().contains(search) ||
+          listing.year.toString().contains(search) ||
+          listing.dealershipName.toLowerCase().contains(search) ||
+          listing.make.toLowerCase().contains(search) ||
+          listing.model.toLowerCase().contains(search) ||
+          listing.trimLevel.toLowerCase().contains(search) ||
+          listing.optionPackage.toLowerCase().contains(search);
+
       final matchesBodyType =
           _selectedBodyType == null || listing.bodyType == _selectedBodyType;
-      return matchesQuery && matchesBodyType;
+
+      final matchesPrice = listing.priceNgn >= _priceRange.start &&
+          listing.priceNgn <= _priceRange.end;
+
+      return matchesQuery && matchesBodyType && matchesPrice;
     }).toList();
 
     switch (_sortOption) {
       case ListingSortOption.priceLowToHigh:
-        filtered.sort((a, b) => a.price.compareTo(b.price));
+        filtered.sort((a, b) => a.priceNgn.compareTo(b.priceNgn));
       case ListingSortOption.priceHighToLow:
-        filtered.sort((a, b) => b.price.compareTo(a.price));
+        filtered.sort((a, b) => b.priceNgn.compareTo(a.priceNgn));
       case ListingSortOption.mileageLowToHigh:
-        filtered.sort((a, b) => a.mileage.compareTo(b.mileage));
+        filtered.sort((a, b) => a.mileageKm.compareTo(b.mileageKm));
       case ListingSortOption.newestYear:
         filtered.sort((a, b) => b.year.compareTo(a.year));
       case ListingSortOption.recommended:
         filtered.sort((a, b) {
-          if (a.isVerified == b.isVerified) {
-            return b.year.compareTo(a.year);
-          }
-          return a.isVerified ? -1 : 1;
+          final featureCompare =
+              (b.isFeatured ? 1 : 0).compareTo(a.isFeatured ? 1 : 0);
+          if (featureCompare != 0) return featureCompare;
+          final trustCompare =
+              b.verificationLevel.index.compareTo(a.verificationLevel.index);
+          if (trustCompare != 0) return trustCompare;
+          final confidenceCompare = b.priceConfidence.compareTo(a.priceConfidence);
+          if (confidenceCompare != 0) return confidenceCompare;
+          return b.year.compareTo(a.year);
         });
     }
+
     return filtered;
   }
 
@@ -139,108 +168,189 @@ class _BrowseScreenState extends State<BrowseScreen> {
   }
 
   int _crossAxisCountForWidth(double width) {
-    if (width >= 1200) return 4;
-    if (width >= 800) return 3;
-    return 2;
+    if (width >= 1320) return 4;
+    if (width >= 900) return 3;
+    if (width >= 620) return 2;
+    return 1;
+  }
+
+  Future<void> _saveCurrentSearch() async {
+    final user = _currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in to save searches.')),
+      );
+      return;
+    }
+
+    await _engagementService.saveSearch(
+      SavedSearch(
+        id: '',
+        userId: user.uid,
+        query: _searchQuery,
+        bodyType: _selectedBodyType,
+        minPriceNgn: _priceRange.start,
+        maxPriceNgn: _priceRange.end,
+      ),
+    );
+    await _analyticsService.logMarketplaceEvent(
+      'saved_search_created',
+      userId: user.uid,
+      parameters: {
+        'query': _searchQuery,
+        'bodyType': _selectedBodyType,
+      },
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Search saved. You will receive alerts.')),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final listings = _filteredListings();
-
     final content = Container(
-      color: PremiumMinimalistColors.lightGray,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildSearchField(),
-            const SizedBox(height: 12),
-            _buildBodyTypeFilters(),
-            const SizedBox(height: 12),
-            Row(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFEAF2FF),
+            PremiumMinimalistColors.lightGray,
+          ],
+        ),
+      ),
+      child: StreamBuilder<List<CarListing>>(
+        stream: _listingService.watchPublishedListings(),
+        builder: (context, snapshot) {
+          final allListings = snapshot.data ?? const <CarListing>[];
+          final listings = _filteredListings(allListings);
+          final bodyTypes = allListings
+              .map((listing) => listing.bodyType)
+              .toSet()
+              .toList()
+            ..sort();
+
+          return Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    '${listings.length} listing${listings.length == 1 ? '' : 's'}',
-                    style: AppTextStyles.bodyLarge.copyWith(
-                      color: PremiumMinimalistColors.zinc,
+                _buildSearchField(),
+                const SizedBox(height: 12),
+                _buildBodyTypeFilters(bodyTypes),
+                const SizedBox(height: 10),
+                _buildPriceFilter(),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${listings.length} listing${listings.length == 1 ? '' : 's'}',
+                        style: AppTextStyles.bodyLarge.copyWith(
+                          color: PremiumMinimalistColors.zinc,
+                        ),
+                      ),
                     ),
-                  ),
+                    IconButton(
+                      tooltip: 'Save this search',
+                      onPressed: _saveCurrentSearch,
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                    ),
+                    PopupMenuButton<ListingSortOption>(
+                      initialValue: _sortOption,
+                      onSelected: (value) {
+                        setState(() => _sortOption = value);
+                      },
+                      itemBuilder: (context) => ListingSortOption.values
+                          .map(
+                            (option) => PopupMenuItem<ListingSortOption>(
+                              value: option,
+                              child: Text(_sortLabel(option)),
+                            ),
+                          )
+                          .toList(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.black12),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.swap_vert, size: 18),
+                            const SizedBox(width: 8),
+                            Text(
+                              _sortLabel(_sortOption),
+                              style: AppTextStyles.caption.copyWith(
+                                color: PremiumMinimalistColors.zinc,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                PopupMenuButton<ListingSortOption>(
-                  initialValue: _sortOption,
-                  onSelected: (value) {
-                    setState(() => _sortOption = value);
-                  },
-                  itemBuilder: (context) => ListingSortOption.values
-                      .map(
-                        (option) => PopupMenuItem<ListingSortOption>(
-                          value: option,
-                          child: Text(_sortLabel(option)),
-                        ),
-                      )
-                      .toList(),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: PremiumMinimalistColors.lightGray),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.swap_vert, size: 18),
-                        const SizedBox(width: 8),
-                        Text(
-                          _sortLabel(_sortOption),
-                          style: AppTextStyles.caption.copyWith(
-                            color: PremiumMinimalistColors.zinc,
-                          ),
-                        ),
-                      ],
+                if (_hasActiveFilters)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _clearAllFilters,
+                      child: const Text('Clear filters'),
                     ),
                   ),
+                const SizedBox(height: 4),
+                Expanded(
+                  child: listings.isEmpty
+                      ? _buildEmptyState()
+                      : LayoutBuilder(
+                          builder: (context, constraints) {
+                            return GridView.builder(
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount:
+                                    _crossAxisCountForWidth(constraints.maxWidth),
+                                mainAxisSpacing: 12,
+                                crossAxisSpacing: 12,
+                                childAspectRatio: constraints.maxWidth < 620
+                                    ? 1.42
+                                    : constraints.maxWidth < 900
+                                        ? 0.74
+                                        : 0.72,
+                              ),
+                              itemCount: listings.length,
+                              itemBuilder: (context, index) {
+                                final listing = listings[index];
+                                return ListingCard(
+                                  listing: listing,
+                                  onTap: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => CarDetailScreen(
+                                          listing: listing,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                )
+                                    .animate(delay: (index * 45).ms)
+                                    .fadeIn(duration: 300.ms)
+                                    .slideY(begin: 0.06, end: 0);
+                              },
+                            );
+                          },
+                        ),
                 ),
               ],
             ),
-            if (_hasActiveFilters)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: _clearAllFilters,
-                  child: const Text('Clear filters'),
-                ),
-              ),
-            const SizedBox(height: 4),
-            Expanded(
-              child: listings.isEmpty
-                  ? _buildEmptyState()
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        return GridView.builder(
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount:
-                                _crossAxisCountForWidth(constraints.maxWidth),
-                            mainAxisSpacing: 12,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: 0.72,
-                          ),
-                          itemCount: listings.length,
-                          itemBuilder: (context, index) {
-                            final listing = listings[index];
-                            return _CarCard(listing: listing);
-                          },
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
 
@@ -267,7 +377,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
       },
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        hintText: 'Search by model, year, or location',
+        hintText: 'Search by model, year, dealer, make, or location',
         prefixIcon: const Icon(Icons.search),
         suffixIcon: _searchQuery.isEmpty
             ? null
@@ -285,7 +395,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
     );
   }
 
-  Widget _buildBodyTypeFilters() {
+  Widget _buildBodyTypeFilters(List<String> bodyTypes) {
     return SizedBox(
       height: 42,
       child: ListView(
@@ -302,7 +412,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
               },
             ),
           ),
-          ..._bodyTypes.map(
+          ...bodyTypes.map(
             (bodyType) => Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
@@ -314,6 +424,38 @@ class _BrowseScreenState extends State<BrowseScreen> {
                 },
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPriceFilter() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Price range',
+            style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w700),
+          ),
+          RangeSlider(
+            values: _priceRange,
+            min: 0,
+            max: 200000000,
+            divisions: 40,
+            labels: RangeLabels(
+              'N${(_priceRange.start / 1000000).toStringAsFixed(0)}m',
+              'N${(_priceRange.end / 1000000).toStringAsFixed(0)}m',
+            ),
+            onChanged: (value) {
+              setState(() => _priceRange = value);
+            },
           ),
         ],
       ),
@@ -352,203 +494,6 @@ class _BrowseScreenState extends State<BrowseScreen> {
             ElevatedButton(
               onPressed: _clearAllFilters,
               child: const Text('Reset filters'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class DummyListing {
-  final String id;
-  final String name;
-  final int year;
-  final double price;
-  final int mileage;
-  final String location;
-  final double distanceKm;
-  final String bodyType;
-  final String fuelType;
-  final bool isVerified;
-
-  const DummyListing({
-    required this.id,
-    required this.name,
-    required this.year,
-    required this.price,
-    required this.mileage,
-    required this.location,
-    required this.distanceKm,
-    required this.bodyType,
-    required this.fuelType,
-    this.isVerified = true,
-  });
-}
-
-const List<DummyListing> kDemoListings = [
-  DummyListing(
-    id: 'car_001',
-    name: 'Tesla Model S',
-    year: 2024,
-    price: 82000,
-    mileage: 12000,
-    location: 'Abuja, NG',
-    distanceKm: 4.1,
-    bodyType: 'Sedan',
-    fuelType: 'Electric',
-  ),
-  DummyListing(
-    id: 'car_002',
-    name: 'Toyota Land Cruiser',
-    year: 2023,
-    price: 76000,
-    mileage: 18000,
-    location: 'Lagos, NG',
-    distanceKm: 6.8,
-    bodyType: 'SUV',
-    fuelType: 'Petrol',
-  ),
-  DummyListing(
-    id: 'car_003',
-    name: 'Mercedes C300',
-    year: 2022,
-    price: 47000,
-    mileage: 28000,
-    location: 'Port Harcourt, NG',
-    distanceKm: 9.3,
-    bodyType: 'Sedan',
-    fuelType: 'Petrol',
-  ),
-  DummyListing(
-    id: 'car_004',
-    name: 'Ford Ranger Wildtrak',
-    year: 2023,
-    price: 51000,
-    mileage: 21000,
-    location: 'Kano, NG',
-    distanceKm: 11.2,
-    bodyType: 'Truck',
-    fuelType: 'Diesel',
-  ),
-  DummyListing(
-    id: 'car_005',
-    name: 'Porsche 911 Carrera',
-    year: 2021,
-    price: 98000,
-    mileage: 15000,
-    location: 'Lagos, NG',
-    distanceKm: 3.6,
-    bodyType: 'Coupe',
-    fuelType: 'Petrol',
-  ),
-  DummyListing(
-    id: 'car_006',
-    name: 'Lexus RX 350',
-    year: 2022,
-    price: 54000,
-    mileage: 26000,
-    location: 'Ibadan, NG',
-    distanceKm: 12.4,
-    bodyType: 'SUV',
-    fuelType: 'Petrol',
-  ),
-  DummyListing(
-    id: 'car_007',
-    name: 'Volkswagen Golf GTI',
-    year: 2020,
-    price: 32000,
-    mileage: 41000,
-    location: 'Enugu, NG',
-    distanceKm: 17.5,
-    bodyType: 'Hatchback',
-    fuelType: 'Petrol',
-    isVerified: false,
-  ),
-  DummyListing(
-    id: 'car_008',
-    name: 'BMW 430i Convertible',
-    year: 2023,
-    price: 69000,
-    mileage: 16000,
-    location: 'Asaba, NG',
-    distanceKm: 8.2,
-    bodyType: 'Convertible',
-    fuelType: 'Petrol',
-  ),
-];
-
-class _CarCard extends StatelessWidget {
-  final DummyListing listing;
-
-  const _CarCard({required this.listing});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => CarDetailScreen(listing: listing),
-          ),
-        );
-      },
-      child: Card(
-        color: PremiumMinimalistColors.pureWhite,
-        elevation: 4,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(16),
-                ),
-                child: Container(
-                  color: PremiumMinimalistColors.lightGray,
-                  child: const Center(
-                    child: Icon(
-                      Icons.directions_car,
-                      size: 40,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${listing.name} ${listing.year}',
-                    style: AppTextStyles.bodyLarge.copyWith(
-                      color: PremiumMinimalistColors.zinc,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '\$${listing.price.toStringAsFixed(0)}',
-                    style: AppTextStyles.price.copyWith(fontSize: 18),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${listing.bodyType} | ${listing.mileage} km',
-                    style: AppTextStyles.caption,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    listing.location,
-                    style: AppTextStyles.caption,
-                  ),
-                ],
-              ),
             ),
           ],
         ),

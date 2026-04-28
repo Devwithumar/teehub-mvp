@@ -1,10 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/text_styles.dart';
+import '../../../core/utils/currency_formatter.dart';
+import '../../../data/models/car_listing.dart';
+import '../../../data/services/listing_service.dart';
+import '../../../routes/app_router.dart';
+import '../../widgets/listings/listing_card.dart';
 import '../../widgets/navigation/bottom_nav_bar.dart';
 import '../browse/browse_screen.dart';
 import '../browse/car_detail_screen.dart';
+import '../dealer/dealer_studio_screen.dart';
+import '../profile/profile_screen.dart';
+import '../repairs/repair_centers_screen.dart';
+import '../saved/saved_hub_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -14,6 +24,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final ListingService _listingService = ListingService();
   MainTab _currentTab = MainTab.home;
   final TextEditingController _homeSearchController = TextEditingController();
   String _browseSearchQuery = '';
@@ -29,6 +40,21 @@ class _HomeScreenState extends State<HomeScreen> {
     'Convertible',
   ];
 
+  static const List<_MarketInsight> _insights = [
+    _MarketInsight(
+      title: 'Lagos demand pulse',
+      detail: 'SUV and crossover leads are growing faster this quarter.',
+    ),
+    _MarketInsight(
+      title: 'Abuja premium lane',
+      detail: 'Verified dealer inventory converts better for luxury sedans.',
+    ),
+    _MarketInsight(
+      title: 'Port Harcourt value picks',
+      detail: 'Lower-mileage used trucks are currently under-supplied.',
+    ),
+  ];
+
   @override
   void dispose() {
     _homeSearchController.dispose();
@@ -42,7 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case MainTab.browse:
         return 'Browse inventory';
       case MainTab.compare:
-        return 'Compare';
+        return 'Nearby repairs';
       case MainTab.saved:
         return 'Saved';
       case MainTab.profile:
@@ -56,6 +82,19 @@ class _HomeScreenState extends State<HomeScreen> {
       _browseBodyType = bodyType;
       _currentTab = MainTab.browse;
     });
+  }
+
+  void _handleSignedOut() {
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRoutes.splash,
+      (route) => false,
+    );
+  }
+
+  void _openDealerStudio() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const DealerStudioScreen()),
+    );
   }
 
   @override
@@ -73,7 +112,7 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       ),
       body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 240),
         child: KeyedSubtree(
           key: ValueKey<MainTab>(_currentTab),
           child: _buildBody(),
@@ -97,95 +136,114 @@ class _HomeScreenState extends State<HomeScreen> {
           },
         );
       case MainTab.compare:
-        return _buildPlaceholderTab(
-          icon: Icons.compare_arrows,
-          title: 'Compare cars',
-          description: 'Save two or more listings to compare them side by side.',
-        );
+        return const RepairCentersScreen();
       case MainTab.saved:
-        return _buildPlaceholderTab(
-          icon: Icons.favorite,
-          title: 'Saved listings',
-          description: 'Shortlist cars you like so you can revisit them quickly.',
-        );
+        return const SavedHubScreen();
       case MainTab.profile:
-        return _buildPlaceholderTab(
-          icon: Icons.person,
-          title: 'Your profile',
-          description: 'Manage account details, activity, and notifications.',
+        return ProfileScreen(
+          onSignedOut: _handleSignedOut,
+          onOpenDealerStudio: _openDealerStudio,
         );
     }
   }
 
-  Widget _buildPlaceholderTab({
-    required IconData icon,
-    required String title,
-    required String description,
-  }) {
-    return Center(
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 24),
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: MidnightDriveColors.deepNavy,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: AppColors.textLight, size: 40),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              style: AppTextStyles.h3.copyWith(color: AppColors.textLight),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              description,
-              textAlign: TextAlign.center,
-              style: AppTextStyles.body.copyWith(
-                color: AppColors.textLight.withValues(alpha: 0.8),
-              ),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () => setState(() => _currentTab = MainTab.browse),
-              child: const Text('Explore inventory'),
-            ),
+  Widget _buildHomeContent() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            MidnightDriveColors.midnightBlue,
+            MidnightDriveColors.deepNavy,
           ],
+        ),
+      ),
+      child: SafeArea(
+        child: StreamBuilder<List<CarListing>>(
+          stream: _listingService.watchPublishedListings(),
+          builder: (context, snapshot) {
+            final listings = snapshot.data ?? const <CarListing>[];
+            final featured = listings.where((l) => l.isFeatured).take(6).toList();
+            final fallbackFeatured = listings.take(6).toList();
+            final displayListings = featured.isEmpty ? fallbackFeatured : featured;
+
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeroBanner()
+                      .animate()
+                      .fadeIn(duration: 300.ms)
+                      .slideY(begin: 0.06, end: 0),
+                  const SizedBox(height: 18),
+                  _buildSearchBar()
+                      .animate(delay: 60.ms)
+                      .fadeIn(duration: 280.ms)
+                      .slideY(begin: 0.05, end: 0),
+                  const SizedBox(height: 20),
+                  _buildVehicleTypeSelector().animate(delay: 110.ms).fadeIn(),
+                  const SizedBox(height: 22),
+                  _buildFeaturedCatalog(displayListings)
+                      .animate(delay: 140.ms)
+                      .fadeIn(),
+                  const SizedBox(height: 22),
+                  _buildGrowthSection().animate(delay: 160.ms).fadeIn(),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildHomeContent() {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Find your next ride',
-              style: AppTextStyles.h1.copyWith(
-                color: AppColors.textLight,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Search, filter, and shortlist listings in a few taps.',
-              style: AppTextStyles.body.copyWith(
-                color: AppColors.textLight.withValues(alpha: 0.8),
-              ),
-            ),
-            const SizedBox(height: 20),
-            _buildSearchBar(),
-            const SizedBox(height: 22),
-            _buildVehicleTypeSelector(),
-            const SizedBox(height: 22),
-            _buildFeaturedCatalog(),
-          ],
+  Widget _buildHeroBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF102D53), Color(0xFF0D1E33)],
         ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Nigeria\'s trusted car marketplace',
+            style: AppTextStyles.h2.copyWith(
+              color: AppColors.textLight,
+              height: 1.22,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Dealer onboarding, live inventory, verified listings, and repair discovery.',
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.textLight.withValues(alpha: 0.8),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              ElevatedButton.icon(
+                onPressed: _openDealerStudio,
+                icon: const Icon(Icons.storefront_outlined),
+                label: const Text('Open Dealer Studio'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _openBrowseFromHome(),
+                icon: const Icon(Icons.search),
+                label: const Text('Browse listings'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -195,6 +253,9 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         color: MidnightDriveColors.deepNavy,
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.1),
+        ),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
@@ -209,7 +270,7 @@ class _HomeScreenState extends State<HomeScreen> {
               style: AppTextStyles.body.copyWith(color: Colors.white),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: 'Search model, year, location',
+                hintText: 'Search model, year, city, dealership',
                 hintStyle: AppTextStyles.body.copyWith(
                   color: AppColors.textLight.withValues(alpha: 0.7),
                 ),
@@ -271,9 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildFeaturedCatalog() {
-    final featured = kDemoListings.take(5).toList();
-
+  Widget _buildFeaturedCatalog(List<CarListing> featured) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -291,82 +350,120 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: 235,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: featured.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              final listing = featured[index];
-              return InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => CarDetailScreen(listing: listing),
-                    ),
-                  );
-                },
-                child: Container(
-                  width: 260,
-                  decoration: BoxDecoration(
-                    color: AppColors.cardLight,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.black26,
-                        blurRadius: 12,
-                        offset: Offset(0, 6),
-                      ),
-                    ],
+        if (featured.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: MidnightDriveColors.deepNavy,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              'No featured listings yet.',
+              style: AppTextStyles.body.copyWith(color: Colors.white),
+            ),
+          )
+        else
+          SizedBox(
+            height: 290,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: featured.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final listing = featured[index];
+                return SizedBox(
+                  width: 280,
+                  child: ListingCard(
+                    listing: listing,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CarDetailScreen(listing: listing),
+                        ),
+                      );
+                    },
                   ),
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            color: PremiumMinimalistColors.lightGray,
-                          ),
-                          child: const Center(
-                            child: Icon(
-                              Icons.directions_car,
-                              size: 48,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        '${listing.name} ${listing.year}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.bodyLarge.copyWith(
-                          color: PremiumMinimalistColors.zinc,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '\$${listing.price.toStringAsFixed(0)}',
-                        style: AppTextStyles.price,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${listing.bodyType} | ${listing.location}',
-                        style: AppTextStyles.caption,
-                      ),
-                    ],
+                ).animate(delay: (index * 50).ms).fadeIn(duration: 280.ms);
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildGrowthSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Growth insights',
+          style: AppTextStyles.h2.copyWith(color: AppColors.textLight),
+        ),
+        const SizedBox(height: 10),
+        ..._insights.map(
+          (insight) => Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: MidnightDriveColors.deepNavy,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  insight.title,
+                  style: AppTextStyles.bodyLarge.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              );
-            },
+                const SizedBox(height: 4),
+                Text(
+                  insight.detail,
+                  style: AppTextStyles.caption.copyWith(color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEAF2FF),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Dealer fees start from ${CurrencyFormatter.naira(150000)} monthly.',
+                  style: AppTextStyles.body.copyWith(
+                    color: MidnightDriveColors.deepNavy,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: _openDealerStudio,
+                child: const Text('Monetize now'),
+              ),
+            ],
           ),
         ),
       ],
     );
   }
+}
+
+class _MarketInsight {
+  final String title;
+  final String detail;
+
+  const _MarketInsight({
+    required this.title,
+    required this.detail,
+  });
 }
