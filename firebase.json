@@ -1,1 +1,36 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"teehub-autos-26bf3","appId":"1:1002419936111:android:880b597c481da3048c669a","fileOutput":"android/app/google-services.json"},"buildConfigurations":{".":{"projectId":"teehub-autos-26bf3","appId":"1:1002419936111:android:880b597c481da3048c669a","fileOutput":"android/app/google-services.json"}}},"dart":{"lib/firebase_options.dart":{"projectId":"teehub-autos-26bf3","configurations":{"android":"1:1002419936111:android:880b597c481da3048c669a","ios":"1:1002419936111:ios:9604c26454e807a28c669a","web":"1:1002419936111:web:ef12c33c0fb7d7cc8c669a"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "teehub-autos-26bf3",
+          "appId": "1:1002419936111:android:880b597c481da3048c669a",
+          "fileOutput": "android/app/google-services.json"
+        },
+        "buildConfigurations": {
+          ".": {
+            "projectId": "teehub-autos-26bf3",
+            "appId": "1:1002419936111:android:880b597c481da3048c669a",
+            "fileOutput": "android/app/google-services.json"
+          }
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "teehub-autos-26bf3",
+          "configurations": {
+            "android": "1:1002419936111:android:880b597c481da3048c669a",
+            "ios": "1:1002419936111:ios:9604c26454e807a28c669a",
+            "web": "1:1002419936111:web:ef12c33c0fb7d7cc8c669a"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  }
+}

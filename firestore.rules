@@ -1,0 +1,367 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function dealershipDoc(dealershipId) {
+      return get(/databases/$(database)/documents/dealerships/$(dealershipId));
+    }
+
+    function dealershipExists(dealershipId) {
+      return exists(/databases/$(database)/documents/dealerships/$(dealershipId));
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    function isSelf(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isDealershipOwner(dealershipId) {
+      return isSignedIn() && request.auth.uid == dealershipId;
+    }
+
+    function hasDealershipAccess(dealershipId) {
+      return dealershipExists(dealershipId)
+        && dealershipDoc(dealershipId).data.ownerUid == request.auth.uid;
+    }
+
+    function dealershipCanPublishListings(dealershipId) {
+      return hasDealershipAccess(dealershipId)
+        && (
+          dealershipDoc(dealershipId).data.verificationStatus == 'pending'
+          || dealershipDoc(dealershipId).data.verificationStatus == 'verified'
+        );
+    }
+
+    function dealerVerificationLevelFor(dealershipId) {
+      return dealershipDoc(dealershipId).data.verificationStatus == 'verified'
+        ? 'dealer_verified'
+        : 'none';
+    }
+
+    function validDealershipCreate(dealershipId) {
+      return request.resource.data.keys().hasOnly([
+          'ownerUid',
+          'name',
+          'city',
+          'state',
+          'phone',
+          'whatsapp',
+          'email',
+          'bio',
+          'website',
+          'tier',
+          'listingCredits',
+          'verificationStatus',
+          'createdAt',
+          'updatedAt',
+        ])
+        && request.resource.data.keys().hasAll([
+          'ownerUid',
+          'name',
+          'city',
+          'state',
+          'phone',
+          'email',
+          'bio',
+          'tier',
+          'listingCredits',
+          'verificationStatus',
+          'createdAt',
+          'updatedAt',
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.city is string
+        && request.resource.data.city.size() > 0
+        && request.resource.data.state is string
+        && request.resource.data.state.size() > 0
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() > 0
+        && request.resource.data.email is string
+        && request.resource.data.email.size() > 0
+        && request.resource.data.bio is string
+        && request.resource.data.bio.size() > 0
+        && request.resource.data.whatsapp is string
+        && request.resource.data.website is string
+        && request.resource.data.tier == 'starter'
+        && request.resource.data.listingCredits == 25
+        && request.resource.data.verificationStatus == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validDealershipUpdate(dealershipId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name',
+          'city',
+          'state',
+          'phone',
+          'whatsapp',
+          'email',
+          'bio',
+          'website',
+          'updatedAt',
+        ])
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.tier == resource.data.tier
+        && request.resource.data.listingCredits == resource.data.listingCredits
+        && request.resource.data.verificationStatus == resource.data.verificationStatus
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.city is string
+        && request.resource.data.city.size() > 0
+        && request.resource.data.state is string
+        && request.resource.data.state.size() > 0
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() > 0
+        && request.resource.data.email is string
+        && request.resource.data.email.size() > 0
+        && request.resource.data.bio is string
+        && request.resource.data.bio.size() > 0
+        && request.resource.data.whatsapp is string
+        && request.resource.data.website is string;
+    }
+
+    function validListingCreate(listingId) {
+      return request.resource.data.keys().hasOnly([
+          'id',
+          'dealershipId',
+          'dealershipName',
+          'name',
+          'make',
+          'model',
+          'year',
+          'priceNgn',
+          'mileageKm',
+          'location',
+          'bodyType',
+          'fuelType',
+          'transmission',
+          'trimLevel',
+          'optionPackage',
+          'engineHealth',
+          'conditionGrade',
+          'drivetrain',
+          'description',
+          'featureHighlights',
+          'imageUrls',
+          'phone',
+          'whatsapp',
+          'email',
+          'isFeatured',
+          'published',
+          'distanceKm',
+          'priceConfidence',
+          'verificationLevel',
+          'createdAt',
+          'updatedAt',
+        ])
+        && request.resource.data.keys().hasAll([
+          'id',
+          'dealershipId',
+          'dealershipName',
+          'name',
+          'make',
+          'model',
+          'year',
+          'priceNgn',
+          'mileageKm',
+          'location',
+          'bodyType',
+          'fuelType',
+          'transmission',
+          'trimLevel',
+          'optionPackage',
+          'engineHealth',
+          'conditionGrade',
+          'drivetrain',
+          'description',
+          'featureHighlights',
+          'imageUrls',
+          'phone',
+          'whatsapp',
+          'email',
+          'isFeatured',
+          'published',
+          'distanceKm',
+          'priceConfidence',
+          'verificationLevel',
+          'createdAt',
+          'updatedAt',
+        ])
+        && request.resource.data.id == listingId
+        && request.resource.data.dealershipId == request.auth.uid
+        && dealershipCanPublishListings(request.resource.data.dealershipId)
+        && request.resource.data.dealershipName == dealershipDoc(request.resource.data.dealershipId).data.name
+        && request.resource.data.verificationLevel == dealerVerificationLevelFor(request.resource.data.dealershipId)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validListingUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'dealershipName',
+          'name',
+          'make',
+          'model',
+          'year',
+          'priceNgn',
+          'mileageKm',
+          'location',
+          'bodyType',
+          'fuelType',
+          'transmission',
+          'trimLevel',
+          'optionPackage',
+          'engineHealth',
+          'conditionGrade',
+          'drivetrain',
+          'description',
+          'featureHighlights',
+          'imageUrls',
+          'phone',
+          'whatsapp',
+          'email',
+          'isFeatured',
+          'published',
+          'distanceKm',
+          'priceConfidence',
+          'verificationLevel',
+          'updatedAt',
+        ])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.dealershipId == resource.data.dealershipId
+        && dealershipCanPublishListings(resource.data.dealershipId)
+        && request.resource.data.dealershipName == dealershipDoc(resource.data.dealershipId).data.name
+        && request.resource.data.verificationLevel == dealerVerificationLevelFor(resource.data.dealershipId)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow read, write: if isSelf(userId);
+
+      match /saved_listings/{listingId} {
+        allow read, write: if isSelf(userId);
+      }
+
+      match /saved_searches/{savedSearchId} {
+        allow read, write: if isSelf(userId);
+      }
+    }
+
+    match /dealerships/{dealershipId} {
+      allow read: if true;
+      allow create: if isDealershipOwner(dealershipId)
+        && validDealershipCreate(dealershipId);
+      allow update: if isDealershipOwner(dealershipId)
+        && validDealershipUpdate(dealershipId);
+      allow delete: if isDealershipOwner(dealershipId);
+
+      match /subscription_requests/{requestId} {
+        allow read: if isDealershipOwner(dealershipId) || isAdmin();
+        allow create: if isDealershipOwner(dealershipId)
+          && request.resource.data.keys().hasOnly([
+            'requestedTier',
+            'paymentReference',
+            'status',
+            'createdAt',
+          ])
+          && (
+            request.resource.data.requestedTier == 'starter'
+            || request.resource.data.requestedTier == 'growth'
+            || request.resource.data.requestedTier == 'pro'
+          )
+          && request.resource.data.paymentReference is string
+          && request.resource.data.paymentReference.size() > 0
+          && request.resource.data.status == 'pending_review'
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if isAdmin();
+      }
+
+      match /credit_purchase_requests/{requestId} {
+        allow read: if isDealershipOwner(dealershipId) || isAdmin();
+        allow create: if isDealershipOwner(dealershipId)
+          && request.resource.data.keys().hasOnly([
+            'type',
+            'credits',
+            'paymentReference',
+            'status',
+            'createdAt',
+          ])
+          && request.resource.data.type == 'credits_top_up_request'
+          && request.resource.data.credits is int
+          && request.resource.data.credits > 0
+          && request.resource.data.paymentReference is string
+          && request.resource.data.paymentReference.size() > 0
+          && request.resource.data.status == 'pending_review'
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if isAdmin();
+      }
+
+      match /billing_events/{eventId} {
+        allow read: if isDealershipOwner(dealershipId) || isAdmin();
+        allow write: if isAdmin();
+      }
+    }
+
+    match /listings/{listingId} {
+      allow read: if resource.data.published == true
+        || isDealershipOwner(resource.data.dealershipId)
+        || isAdmin();
+      allow create: if isSignedIn()
+        && validListingCreate(listingId);
+      allow update: if (
+          isDealershipOwner(resource.data.dealershipId)
+          && validListingUpdate()
+        ) || isAdmin();
+      allow delete: if isDealershipOwner(resource.data.dealershipId)
+        || isAdmin();
+    }
+
+    match /repair_centers/{repairCenterId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /lead_events/{leadEventId} {
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /analytics_events/{analyticsEventId} {
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /listing_reports/{reportId} {
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow read: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+
+    match /price_alerts/{alertId} {
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow read, update, delete: if isSignedIn()
+        && resource.data.userId == request.auth.uid;
+    }
+  }
+}
